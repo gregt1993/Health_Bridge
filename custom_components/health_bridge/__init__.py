@@ -255,6 +255,45 @@ def _normalize_metric_value(metric_name, value):
     return value
 
 
+_NO_CONVERSION = object()
+
+
+def _backfill_display_unit_converter(hass, entity_id, metric_name):
+    """Return a callable mapping native values to the entity's displayed unit.
+
+    Live states go through SensorEntity, which converts the native unit to the
+    unit the user chose for the entity (e.g. m -> km for distance), and that
+    displayed unit is what the recorder stores. Backfill writes recorder rows
+    directly, so it must apply the same conversion or a 159.69 m reading gets
+    stored as 159.69 km. Returns ``None`` when no conversion is needed and
+    ``_NO_CONVERSION`` when the units differ but can't be converted (the caller
+    skips that metric rather than write history on the wrong scale).
+    """
+    attrs = METRIC_ATTRIBUTES_MAP.get(metric_name) or {}
+    native_unit = attrs.get("native_unit_of_measurement") or attrs.get(
+        "unit_of_measurement"
+    )
+    state = hass.states.get(entity_id)
+    display_unit = state.attributes.get("unit_of_measurement") if state else None
+    if not native_unit or not display_unit or native_unit == display_unit:
+        return None
+
+    try:
+        from homeassistant.components.sensor import UNIT_CONVERTERS
+
+        device_class = attrs.get("device_class") or (
+            state.attributes.get("device_class") if state else None
+        )
+        converter = UNIT_CONVERTERS.get(device_class)
+        if converter is None:
+            return _NO_CONVERSION
+        if hasattr(converter, "converter_factory"):
+            return converter.converter_factory(native_unit, display_unit)
+        return lambda value: converter.convert(value, native_unit, display_unit)
+    except Exception:  # noqa: BLE001 - unknown unit pairing / HA API change
+        return _NO_CONVERSION
+
+
 def _parse_epoch(value):
     """Parse a datapoint timestamp (ISO-8601 string or number) to epoch seconds."""
     if isinstance(value, (int, float)):
@@ -457,6 +496,18 @@ def _prepare_backfill_batch(hass: HomeAssistant, data: dict, user_id: str):
                     f"metric '{metric_name}' contains a non-finite value"
                 )
             points.append((timestamp, value))
+
+        convert = _backfill_display_unit_converter(hass, entity_id, metric_name)
+        if convert is _NO_CONVERSION:
+            _LOGGER.warning(
+                "Health Bridge: skipping %s backfill; can't convert its native unit "
+                "to the unit %s is displayed in",
+                metric_name,
+                entity_id,
+            )
+            continue
+        if convert is not None:
+            points = [(timestamp, float(convert(value))) for timestamp, value in points]
 
         series_by_entity[entity_id] = points
         if METRIC_ATTRIBUTES_MAP[metric_name].get("state_class") == "total_increasing":
