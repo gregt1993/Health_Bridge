@@ -30,12 +30,13 @@
 
 For the most reliable syncing:
 
-- Keep **both** the **Health Assistant Link** iPhone app **and** the **Apple Watch app** open in the background.
+- Keep the **Health Assistant Link** iPhone app open in the background.
+- Install the **Apple Watch app** and add the moon-icon **Health Assistant complication** to the watch face you wear, including overnight. This lets your watch sync much more often and fills overnight gaps in heart rate and other readings.
 - Use **Shortcuts** to schedule automatic syncs at **8:00 AM**, **4:00 PM**, and **12:00 AM**.
 - Aim to open the app at least once per day (this can be easily done as part of a "sleep mode" shortcut).
-- Add one of the lock screen widgets 
+- Add one of the Lock Screen widgets.
 
-This setup creates optimal conditions for consistent, regular syncing of your Apple Health data to Home Assistant.
+This setup creates optimal conditions for consistent, regular syncing of your Apple Health data to Home Assistant. For the full checklist, see [Best results](https://healthassistantlink.com/best-results).
 
 > 💡 Want ideas? See how others use their data in our [User Stories](https://healthassistantlink.com/stories).
 
@@ -96,10 +97,10 @@ Once HACS is installed, add **Health Bridge** using the repository link below:
    
    <img width="250" alt="Screenshot iPhone 17 Pro 02-09-2026 at 9 25 08 PM" src="https://github.com/user-attachments/assets/e3aa1b17-c40b-4b96-99a4-0f8a544fd060" />
 
-6. **(Optional) Upgrade for automated syncing.** The app is free to use with manual syncing. If you’d like your data to sync automatically in the background, subscribe to the optional automated syncing upgrade.  
+5. **(Optional) Upgrade for automated syncing.** The app is free to use with manual syncing. If you’d like your data to sync automatically in the background, subscribe to the optional automated syncing upgrade.  
    <img width="250" alt="Screenshot iPhone 17 Pro 02-09-2026 at 9 25 18 PM" src="https://github.com/user-attachments/assets/0e961ba1-320b-498d-950e-a49057268870" />
    
-7. Tap **Sync Now** to start syncing. Leaving the app open in the background improves reliability.    
+6. Tap **Sync Now** to start syncing. Leaving the app open in the background improves reliability.    
    
    <img width="250" alt="Screenshot iPhone 17 Pro 02-09-2026 at 9 27 27 PM" src="https://github.com/user-attachments/assets/b1d6c500-9de5-4a70-a5a8-541c9ea94c03" />
 
@@ -121,8 +122,6 @@ Once HACS is installed, add **Health Bridge** using the repository link below:
 **Setup:** identical to the steps above — install Health Bridge via HACS, add an entry and choose **Phone Assistant Link** in step 5, then enter your Home Assistant URL and secret token in the app.
 
 > ℹ️ **Privacy note:** Screen Time metrics are approximate by design. Apple's on-device APIs keep app identities private and don't expose exact open counts, so usage minutes and blocked-opens are best read as trends rather than precise figures.
-
-📱 _Phone Assistant Link — App Store coming soon._
 
 ---
 
