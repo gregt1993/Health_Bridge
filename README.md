@@ -125,6 +125,22 @@ Once HACS is installed, add **Health Bridge** using the repository link below:
 
 ---
 
+## 😴 Sleep Estimate (Beta)
+
+> ⚠️ **Beta:** this feature is experimental. It was tuned on a small amount of data, so accuracy will vary from person to person, and it may change in future updates. Don't rely on it for anything safety-critical.
+
+Apple Health only shares sleep data the next morning. The Sleep Estimate works out whether you're asleep **right now**, updating each time your phone syncs, so you can use it in overnight automations.
+
+**Entities:**
+- **Sleep confidence** (%): how confident it is that you're asleep.
+- **Asleep** (on/off): flips to asleep above 50% and back to awake below 40%. Attributes include the estimated time you fell asleep.
+
+**What it uses:** heart rate, movement and resting heart rate from **Health Assistant Link** (required), phone use from **Phone Assistant Link** (optional, but the strongest sign you're still awake), and your usual bedtime, which it learns over the first few nights. It does not use your Apple sleep data. You can also add a bed occupancy sensor: when the bed is empty it always reports awake.
+
+**Setup:** add an entry, choose **Sleep estimate (Beta)**, pick the Health Assistant Link user and Phone Assistant Link device, and optionally a bed sensor.
+
+---
+
 ## 🆘 Support
 
 - 🌐 [Website: healthassistantlink.com](https://healthassistantlink.com)  

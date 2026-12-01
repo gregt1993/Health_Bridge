@@ -193,10 +193,15 @@ def _repair_health_device_ownership(
                 )
 
 
+_SLEEP_PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
+
+
 def _platforms_for_entry(entry: ConfigEntry) -> list[Platform]:
     """Load only the platforms owned by the selected Assistant Link app."""
     if entry.data.get("app_type") == "phone_assistant_link":
         return _PAL_PLATFORMS
+    if entry.data.get("app_type") == "sleep_estimate":
+        return _SLEEP_PLATFORMS
     return _HAL_PLATFORMS
 def _normalize_sleep_to_hours(v):
     """Assume input is seconds; return float hours rounded to 2 decimals."""
@@ -623,7 +628,44 @@ async def _handle_backfill_webhook(
         if entity_id:
             await _async_log_new_workouts(hass, entity_id, workout_points)
 
+    _feed_sleep_estimate_backfill(hass, user_id, data.get("data") or {})
     return web.json_response(result.as_dict())
+
+
+# Metrics the experimental sleep estimate reads (see sleep_estimator.py).
+_SLEEP_INPUT_METRICS = frozenset(
+    {"heart_rate", "resting_heart_rate", "steps", "active_calories",
+     "stand_time", "flights_climbed", "exercise_time"}
+)
+
+
+def _feed_sleep_estimate_backfill(hass: HomeAssistant, user_id: str, health_data: dict) -> None:
+    """Hand committed backfill points for the sleep inputs to the estimator."""
+    try:
+        points: dict[str, list[tuple[float, float]]] = {}
+        for metric_name in _SLEEP_INPUT_METRICS:
+            series = health_data.get(metric_name)
+            if not isinstance(series, list):
+                continue
+            out = []
+            for dp in series:
+                if not isinstance(dp, dict):
+                    continue
+                ts = _parse_epoch(dp.get("timestamp"))
+                try:
+                    value = float(_normalize_metric_value(metric_name, dp.get("value")))
+                except (TypeError, ValueError):
+                    continue
+                if ts is not None and math.isfinite(value):
+                    out.append((ts, value))
+            if out:
+                points[metric_name] = out
+        if points:
+            from .sleep_estimate_ha import async_feed_backfill
+
+            async_feed_backfill(hass, user_id, points)
+    except Exception:
+        _LOGGER.exception("Health Bridge: sleep estimate backfill feed failed")
 
 # Pretty display names for specific metrics (enforced each sync)
 _DISPLAY_NAME_OVERRIDES = {
@@ -685,6 +727,12 @@ async def async_setup(hass: HomeAssistant, config) -> bool:
 async def async_setup_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
     _LOGGER.debug("Health Bridge: Setting up config entry %s", entry.entry_id)
     app_type = entry.data.get("app_type", "health_assistant_link")
+    if app_type == "sleep_estimate":
+        # Experimental sleep estimate: no token, no webhook of its own. It is
+        # fed by the Health/Phone Assistant Link entries' webhook paths.
+        from .sleep_estimate_ha import async_setup_sleep_entry
+
+        return await async_setup_sleep_entry(hass, entry, _SLEEP_PLATFORMS)
     # Older versions used the shared secret itself as the config-entry unique
     # ID. Migrate it to a stable, non-sensitive identifier without changing
     # the entry, entities, device ownership, or either app's protocol.
@@ -841,6 +889,10 @@ async def _upsert_lovelace_resource(
 
 
 async def async_unload_entry(hass: HomeAssistant, entry: ConfigEntry) -> bool:
+    if entry.data.get("app_type") == "sleep_estimate":
+        from .sleep_estimate_ha import async_unload_sleep_entry
+
+        return await async_unload_sleep_entry(hass, entry, _SLEEP_PLATFORMS)
     # Unload the platform we forwarded in setup — without this, reloading the
     # entry forwards Platform.SENSOR a second time and HA raises
     # "Config entry ... has already been set up!".
@@ -1006,7 +1058,15 @@ def _setup_webhook(hass: HomeAssistant) -> None:
             # HAL live/backfill requests continue below without any changes.
             from .phone_assistant import async_handle_phone_assistant_request
 
-            return await async_handle_phone_assistant_request(hass, data, user_id)
+            pal_response = await async_handle_phone_assistant_request(hass, data, user_id)
+            if getattr(pal_response, "status", 500) < 300:
+                try:
+                    from .sleep_estimate_ha import async_feed_phone
+
+                    async_feed_phone(hass, user_id)
+                except Exception:
+                    _LOGGER.exception("Health Bridge: sleep estimate phone feed failed")
+            return pal_response
 
         if request_type == "backfill":
             return await _handle_backfill_webhook(hass, data, user_id)
@@ -1135,6 +1195,7 @@ def _setup_webhook(hass: HomeAssistant) -> None:
             skipped_entities += 1
 
         workout_datapoints: list | None = None
+        sleep_inputs: dict[str, float] = {}
         for metric_name, datapoints in health_data.items():
             if not datapoints:
                 skipped_entities += 1
@@ -1175,6 +1236,8 @@ def _setup_webhook(hass: HomeAssistant) -> None:
             # clamp; sleep seconds -> hours). The same helper feeds the history
             # back-fill below so current value and history stay on one scale.
             latest_value = _normalize_metric_value(metric_name, latest_value)
+            if metric_name in _SLEEP_INPUT_METRICS:
+                sleep_inputs[metric_name] = latest_value
 
             # Attributes from const map; ensure native unit key present if legacy key used
             attrs = METRIC_ATTRIBUTES_MAP.get(metric_name, {}).copy()
@@ -1251,6 +1314,12 @@ def _setup_webhook(hass: HomeAssistant) -> None:
         # This is a commit marker, not an attempt marker: move it only after at
         # least one runtime entity accepted a value.
         last_sync_updated = _update_last_sync_time_entity(hass, user_id=user_id)
+        try:
+            from .sleep_estimate_ha import async_feed_live
+
+            async_feed_live(hass, user_id, sleep_inputs)
+        except Exception:
+            _LOGGER.exception("Health Bridge: sleep estimate live feed failed")
         return web.json_response(
             {
                 "ok": True,
