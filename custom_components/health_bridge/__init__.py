@@ -193,7 +193,7 @@ def _repair_health_device_ownership(
                 )
 
 
-_SLEEP_PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR]
+_SLEEP_PLATFORMS = [Platform.SENSOR, Platform.BINARY_SENSOR, Platform.BUTTON]
 
 
 def _platforms_for_entry(entry: ConfigEntry) -> list[Platform]:
@@ -633,9 +633,10 @@ async def _handle_backfill_webhook(
 
 
 # Metrics the experimental sleep estimate reads (see sleep_estimator.py).
+# sleep_details (Apple's stage series) is only the answer key it learns from.
 _SLEEP_INPUT_METRICS = frozenset(
     {"heart_rate", "resting_heart_rate", "steps", "active_calories",
-     "stand_time", "flights_climbed", "exercise_time"}
+     "stand_time", "flights_climbed", "exercise_time", "sleep_details"}
 )
 
 

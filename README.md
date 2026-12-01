@@ -137,6 +137,8 @@ Apple Health only shares sleep data the next morning. The Sleep Estimate works o
 
 **What it uses:** heart rate, movement and resting heart rate from **Health Assistant Link** (required), phone use from **Phone Assistant Link** (optional, but the strongest sign you're still awake), and your usual bedtime, which it learns over the first few nights. It does not use your Apple sleep data. You can also add a bed occupancy sensor: when the bed is empty it always reports awake.
 
+**Learns over time:** each morning, once Apple's sleep record for the night arrives, it checks how its overnight estimates compared and adjusts itself to you (starting after 3 nights). Changes are only kept if they would have done better on recent nights. It only learns from past data, it never changes your recorded history. The `learned_nights` attribute shows how many nights it has learned from, and the **Reset sleep learning** button puts it back to the starting settings. Learning needs an Apple Watch worn overnight.
+
 **Setup:** add an entry, choose **Sleep estimate (Beta)**, pick the Health Assistant Link user and Phone Assistant Link device, and optionally a bed sensor.
 
 ---

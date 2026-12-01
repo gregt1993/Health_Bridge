@@ -15,9 +15,10 @@ from typing import Any
 from zoneinfo import ZoneInfo
 
 from homeassistant.components.binary_sensor import BinarySensorEntity
+from homeassistant.components.button import ButtonEntity
 from homeassistant.components.sensor import SensorEntity, SensorStateClass
 from homeassistant.config_entries import ConfigEntry
-from homeassistant.const import PERCENTAGE
+from homeassistant.const import PERCENTAGE, EntityCategory
 from homeassistant.core import Event, HomeAssistant, State, callback
 from homeassistant.helpers import device_registry as dr
 from homeassistant.helpers.entity import DeviceInfo
@@ -40,7 +41,7 @@ MANAGERS_KEY = "sleep_estimate_managers"
 STORE_VERSION = 1
 SAVE_DELAY_S = 30
 
-SLEEP_INPUT_METRICS = frozenset({"heart_rate", "resting_heart_rate", *MOVEMENT_METRICS})
+SLEEP_INPUT_METRICS = frozenset({"heart_rate", "resting_heart_rate", "sleep_details", *MOVEMENT_METRICS})
 _ON_STATES = {"on", "true", "occupied", "detected", "home"}
 
 
@@ -138,6 +139,12 @@ class SleepEstimateManager:
         self.bed_on_means_in_bed: bool = entry.options.get(CONF_BED_ON_MEANS_IN_BED, True)
         self.tz = ZoneInfo(hass.config.time_zone)
         self.store: Store = Store(hass, STORE_VERSION, f"{DOMAIN}.sleep_estimate.{entry.entry_id}")
+        # Labelled nights the estimate learns from. Kept apart from the main state
+        # (which saves on every sync) because it is larger and changes once a day.
+        self.learn_store: Store = Store(
+            hass, STORE_VERSION, f"{DOMAIN}.sleep_estimate_learning.{entry.entry_id}"
+        )
+        self._learning = False
         self.estimator = SleepEstimator(self.tz)
         self.bed_state: str | None = None
         self.result: dict[str, Any] = {}
@@ -158,10 +165,11 @@ class SleepEstimateManager:
             data = await self.store.async_load()
             if data:
                 self.estimator = SleepEstimator.from_dict(self.tz, data)
+            self.estimator.load_pool(await self.learn_store.async_load())
         except Exception:
             _LOGGER.exception("Health Bridge: could not restore sleep estimate state; starting fresh")
             self.estimator = SleepEstimator(self.tz)
-        self.result = dict(self.estimator.last_eval)
+        self.result = {**self.estimator.last_eval, **self.estimator.learning_status()}
         if self.bed_entity:
             self._set_bed(self.hass.states.get(self.bed_entity))
             self._unsubs.append(
@@ -173,6 +181,7 @@ class SleepEstimateManager:
             unsub()
         self._unsubs.clear()
         await self.store.async_save(self.estimator.to_dict())
+        await self.learn_store.async_save(self.estimator.pool_to_dict())
 
     def add_listener(self, cb: Callable[[], None]) -> Callable[[], None]:
         self._listeners.add(cb)
@@ -223,6 +232,8 @@ class SleepEstimateManager:
                     est.add_resting_hr(v, now)
                 elif metric in MOVEMENT_METRICS:
                     est.add_counter(metric, t, v)
+                elif metric == "sleep_details":
+                    est.add_sleep_stage(t, v)
         self.evaluate(now)
 
     @callback
@@ -244,10 +255,46 @@ class SleepEstimateManager:
             self._iso(self.estimator.onset_estimate) if self.estimator.state == "asleep" else None
         )
         self.estimator.last_eval = result
-        self.result = result
+        self.result = {**result, **self.estimator.learning_status()}
         self.store.async_delay_save(self.estimator.to_dict, SAVE_DELAY_S)
+        if self.estimator.needs_learning and not self._learning:
+            self._learning = True
+            self.entry.async_create_background_task(
+                self.hass, self._async_learn(), "health_bridge_sleep_estimate_learn"
+            )
+        self._notify()
+
+    @callback
+    def _notify(self) -> None:
         for cb in list(self._listeners):
             cb()
+
+    async def _async_learn(self) -> None:
+        """Re-fit from the labelled nights in a worker thread, then apply."""
+        try:
+            await self.learn_store.async_save(self.estimator.pool_to_dict())
+            snapshot = self.estimator.learning_snapshot()
+            result = await self.hass.async_add_executor_job(
+                SleepEstimator.compute_learning, snapshot
+            )
+            self.estimator.apply_learning(result, time.time())
+            _LOGGER.info("Health Bridge: sleep estimate learned from %s nights: %s",
+                         len(snapshot["pool"]), result["report"])
+            self.result = {**self.result, **self.estimator.learning_status()}
+            self.store.async_delay_save(self.estimator.to_dict, SAVE_DELAY_S)
+            self._notify()
+        except Exception:
+            _LOGGER.exception("Health Bridge: sleep estimate learning failed")
+        finally:
+            self._learning = False
+
+    async def async_reset_learning(self) -> None:
+        """Forget everything learned; back to the shipped settings."""
+        self.estimator.reset_learning()
+        await self.learn_store.async_save(self.estimator.pool_to_dict())
+        await self.store.async_save(self.estimator.to_dict())
+        self.result = {**self.result, **self.estimator.learning_status()}
+        self._notify()
 
     def _iso(self, t: float | None) -> str | None:
         return None if t is None else datetime.fromtimestamp(t, self.tz).isoformat()
@@ -314,8 +361,23 @@ class AsleepBinarySensor(_SleepEntity, BinarySensorEntity):
             "state_since": r.get("state_since"),
             "estimated_onset": r.get("estimated_onset"),
             "bed": r.get("bed"),
+            "learned_nights": r.get("learned_nights"),
+            "personalised": r.get("personalised"),
             "beta": True,
         }
+
+
+class ResetLearningButton(_SleepEntity, ButtonEntity):
+    _attr_name = "Reset sleep learning"
+    _attr_icon = "mdi:restore"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, manager: SleepEstimateManager) -> None:
+        super().__init__(manager)
+        self._attr_unique_id = f"{DOMAIN}_sleep_estimate_reset_learning_{manager.health_user}"
+
+    async def async_press(self) -> None:
+        await self.manager.async_reset_learning()
 
 
 def _manager_for(hass: HomeAssistant, entry: ConfigEntry) -> SleepEstimateManager:
@@ -326,6 +388,12 @@ async def async_setup_sleep_sensors(
     hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
 ) -> None:
     async_add_entities([SleepConfidenceSensor(_manager_for(hass, entry))])
+
+
+async def async_setup_sleep_buttons(
+    hass: HomeAssistant, entry: ConfigEntry, async_add_entities: AddEntitiesCallback
+) -> None:
+    async_add_entities([ResetLearningButton(_manager_for(hass, entry))])
 
 
 async def async_setup_sleep_binary_sensors(
