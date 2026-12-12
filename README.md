@@ -134,6 +134,7 @@ Apple Health only shares sleep data the next morning. The Sleep Estimate works o
 **Entities:**
 - **Sleep confidence** (%): how confident it is that you're asleep.
 - **Asleep** (on/off): flips to asleep above 50% and back to awake below 40%. Attributes include the estimated time you fell asleep.
+- **Accuracy vs Apple Health** (%): how closely last night's estimate matched Apple's sleep record, minute by minute, from 2 hours before you fell asleep to 2 hours after you woke. Attributes show both sets of times, how many minutes late each call was, and a 7-night average. Past nights are scored from Home Assistant's history when it first starts.
 
 **What it uses:** heart rate, movement and resting heart rate from **Health Assistant Link** (required), phone use from **Phone Assistant Link** (optional, but the strongest sign you're still awake), and your usual bedtime, which it learns over the first few nights. It does not use your Apple sleep data. You can also add a bed occupancy sensor: when the bed is empty it always reports awake.
 
