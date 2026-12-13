@@ -745,6 +745,76 @@ def _device_history_points(hass, entity_id, history, live_epoch, kind):
     return points
 
 
+# Attributes a trail point may carry, copied onto its back-dated tracker row.
+_LOCATION_EXTRA_KEYS = ("altitude", "vertical_accuracy", "speed", "course")
+
+
+def _zone_state_for(hass, latitude, longitude, accuracy):
+    """The tracker state Home Assistant would show at a position."""
+    from homeassistant.components import zone
+    from homeassistant.const import STATE_HOME, STATE_NOT_HOME
+
+    active = zone.async_active_zone(hass, latitude, longitude, accuracy)
+    if active is None:
+        return STATE_NOT_HOME
+    if active.entity_id == zone.ENTITY_ID_HOME:
+        return STATE_HOME
+    return active.name
+
+
+def _location_history_points(hass, entity_id, history, live_epoch):
+    """Back-dated device tracker rows for the iPhone's location trail.
+
+    Each point is a position the app logged between sends (significant
+    moves, arrivals and departures, sync fixes), at the time it was taken.
+    The state is the zone Home Assistant would have shown there, so the
+    tracker's history reads home / away / zone at the real times. Points at
+    or after the live position are left to the live write. Returns None when
+    the tracker has no state yet (retried on the next send).
+    """
+    current = hass.states.get(entity_id)
+    if current is None:
+        return None
+    base_attrs = {
+        k: v
+        for k, v in current.attributes.items()
+        if k not in _LOCATION_EXTRA_KEYS and k not in ("recorded_at", "source")
+    }
+    points: list[TextBackfillPoint] = []
+    for raw in history:
+        if not isinstance(raw, dict):
+            continue
+        timestamp = _parse_epoch(raw.get("timestamp"))
+        if timestamp is None:
+            continue
+        if live_epoch is not None and timestamp >= live_epoch - 1.0:
+            continue
+        try:
+            lat = float(raw["latitude"])
+            lon = float(raw["longitude"])
+            accuracy = max(0.0, float(raw.get("accuracy") or 0))
+        except (KeyError, TypeError, ValueError):
+            continue
+        if not (math.isfinite(lat) and math.isfinite(lon)) or not (
+            -90 <= lat <= 90 and -180 <= lon <= 180
+        ):
+            continue
+        attrs = dict(base_attrs)
+        attrs["latitude"] = lat
+        attrs["longitude"] = lon
+        attrs["gps_accuracy"] = int(round(accuracy))
+        for key in _LOCATION_EXTRA_KEYS:
+            if raw.get(key) is not None:
+                attrs[key] = raw[key]
+        if isinstance(raw.get("source"), str):
+            attrs["source"] = raw["source"]
+        attrs["recorded_at"] = datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat()
+        points.append(
+            TextBackfillPoint(timestamp, _zone_state_for(hass, lat, lon, accuracy), attrs)
+        )
+    return points
+
+
 def _apply_device_status(hass, user_id, status, device, add_sensor, update_sensor, user_entities):
     """Apply the Device category payload.
 
@@ -815,6 +885,25 @@ def _apply_device_status(hass, user_id, status, device, add_sensor, update_senso
         else:
             skipped += 1
 
+        trail = location.get("history")
+        if isinstance(trail, list) and trail and history is not None:
+            from .device_tracker import tracker_unique_id
+
+            tracker_entity_id = entity_registry.async_get_entity_id(
+                "device_tracker", DOMAIN, tracker_unique_id(user_id)
+            )
+            points = (
+                _location_history_points(
+                    hass, tracker_entity_id, trail, _parse_epoch(location.get("recorded_at"))
+                )
+                if tracker_entity_id
+                else None
+            )
+            if points is None:
+                history = None
+            elif points:
+                history[tracker_entity_id] = points
+
     return applied, skipped, history
 
 
@@ -823,7 +912,7 @@ def _device_status_has_history(status) -> bool:
         isinstance(status.get(section), dict)
         and isinstance(status[section].get("history"), list)
         and status[section]["history"]
-        for section, _ in _DEVICE_BATTERY_SECTIONS
+        for section in (*(s for s, _ in _DEVICE_BATTERY_SECTIONS), "iphone_location")
     )
 
 
@@ -848,10 +937,10 @@ async def _async_commit_device_history(hass, status, history) -> bool:
         BackfillCompatibilityError,
         BackfillUnavailableError,
     ) as exc:
-        _LOGGER.debug("Health Bridge: battery history not committed: %s", exc)
+        _LOGGER.debug("Health Bridge: device history not committed: %s", exc)
         return False
     except Exception:
-        _LOGGER.exception("Health Bridge: battery history commit failed")
+        _LOGGER.exception("Health Bridge: device history commit failed")
         return False
     return True
 

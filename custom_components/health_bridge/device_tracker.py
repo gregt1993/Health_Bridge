@@ -24,7 +24,7 @@ from .const import DOMAIN
 _LOGGER = logging.getLogger(__name__)
 
 IPHONE_TRACKER_KEY = "iphone_location"
-_EXTRA_KEYS = ("altitude", "vertical_accuracy", "speed", "course", "recorded_at")
+_EXTRA_KEYS = ("altitude", "vertical_accuracy", "speed", "course", "recorded_at", "source")
 
 
 def tracker_unique_id(user_id: str) -> str:
