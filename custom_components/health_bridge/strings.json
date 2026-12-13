@@ -160,5 +160,35 @@
         "name": "Body Mass"
       }
     }
+  },
+  "services": {
+    "temporarily_allow_phone_group": {
+      "name": "Temporarily allow Phone Assistant group",
+      "description": "Allow a Phone Assistant Link app group after the phone's next manual sync, with expiry enforced locally.",
+      "fields": {
+        "device_id": {
+          "name": "App group",
+          "description": "The Phone Assistant Link app group to allow."
+        },
+        "duration_minutes": {
+          "name": "Duration",
+          "description": "How long to allow the group, in minutes."
+        }
+      }
+    },
+    "temporarily_block_phone_group": {
+      "name": "Temporarily block Phone Assistant group",
+      "description": "Block a Phone Assistant Link app group after the phone's next manual sync, with expiry enforced locally.",
+      "fields": {
+        "device_id": {
+          "name": "App group",
+          "description": "The Phone Assistant Link app group to block."
+        },
+        "duration_minutes": {
+          "name": "Duration",
+          "description": "How long to block the group, in minutes."
+        }
+      }
+    }
   }
 }
