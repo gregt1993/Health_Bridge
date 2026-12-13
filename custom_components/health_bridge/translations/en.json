@@ -44,6 +44,13 @@
           "bed_sensor": "Bed sensor",
           "bed_on_means_in_bed": "Sensor is on when someone is in bed"
         }
+      },
+      "reconfigure": {
+        "title": "Health Bridge Connection",
+        "description": "Update the security token used by Health Bridge",
+        "data": {
+          "token": "Security Token"
+        }
       }
     },
     "error": {
@@ -112,20 +119,6 @@
           "phone_user": "Phone Assistant Link device",
           "bed_sensor": "Bed sensor",
           "bed_on_means_in_bed": "Sensor is on when someone is in bed"
-        }
-      }
-    }
-  },
-  "reconfigure": {
-    "error": {
-      "weak_token": "Use a security token containing at least 32 characters"
-    },
-    "step": {
-      "reconfigure": {
-        "title": "Health Bridge Connection",
-        "description": "Update the security token used by Health Bridge",
-        "data": {
-          "token": "Security Token"
         }
       }
     }

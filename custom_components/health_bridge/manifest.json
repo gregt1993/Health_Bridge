@@ -1,6 +1,9 @@
 {
   "domain": "health_bridge",
   "name": "Health Bridge",
+  "after_dependencies": [
+    "recorder"
+  ],
   "codeowners": [
     "@gregt1993"
   ],
