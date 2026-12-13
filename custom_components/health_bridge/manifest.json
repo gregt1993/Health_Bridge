@@ -4,6 +4,10 @@
   "after_dependencies": [
     "recorder"
   ],
+  "categories": [
+    "health_wellbeing",
+    "presence_location.phones_companion_apps"
+  ],
   "codeowners": [
     "@gregt1993"
   ],
