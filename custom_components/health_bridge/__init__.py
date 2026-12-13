@@ -695,9 +695,65 @@ _DISPLAY_NAME_OVERRIDES = {
 _DEVICE_BATTERY_SECTIONS = (("iphone", "iphone"), ("watch", "apple_watch"))
 
 
+def _device_history_points(hass, entity_id, history, live_epoch, kind):
+    """Back-dated rows for one battery sensor from a section's ``history``.
+
+    Each point is a reading the app logged between sends, at the time it was
+    taken. Rows copy the sensor's current attributes so history renders like
+    live rows, with that reading's own charging / low power / recorded_at.
+    ``kind`` is "level" (every point) or "state" (only where the state
+    changed). Points at or after the live reading are left to the live write.
+    Returns None when the sensor has no state yet (retried on the next send).
+    """
+    current = hass.states.get(entity_id)
+    if current is None:
+        return None
+    base_attrs = dict(current.attributes)
+    points: list[TextBackfillPoint] = []
+    previous_state = None
+    for raw in sorted(
+        (p for p in history if isinstance(p, dict)),
+        key=lambda p: _parse_epoch(p.get("timestamp")) or 0,
+    ):
+        timestamp = _parse_epoch(raw.get("timestamp"))
+        if timestamp is None:
+            continue
+        state_label = raw.get("battery_state")
+        if kind == "level":
+            level = raw.get("battery_level")
+            if not isinstance(level, (int, float)) or isinstance(level, bool) or not math.isfinite(level):
+                continue
+            state = str(int(round(level)))
+        else:
+            if not isinstance(state_label, str) or not state_label:
+                continue
+            changed = state_label != previous_state
+            previous_state = state_label
+            if not changed:
+                continue
+            state = state_label
+        if live_epoch is not None and timestamp >= live_epoch - 1.0:
+            continue
+        attrs = dict(base_attrs)
+        for key in ("charging", "low_power_mode"):
+            if key in raw:
+                attrs[key] = raw[key]
+            else:
+                attrs.pop(key, None)
+        attrs["recorded_at"] = datetime.fromtimestamp(timestamp, tz=timezone.utc).isoformat()
+        points.append(TextBackfillPoint(timestamp, state, attrs))
+    return points
+
+
 def _apply_device_status(hass, user_id, status, device, add_sensor, update_sensor, user_entities):
-    """Apply the Device category payload. Returns (applied, skipped)."""
+    """Apply the Device category payload.
+
+    Returns (applied, skipped, history): ``history`` maps sensor entity IDs to
+    back-dated rows for the readings logged between sends, or is None when a
+    section sent history its sensor can't take yet.
+    """
     applied = skipped = 0
+    history: dict | None = {}
     entity_registry = er.async_get(hass)
 
     for section, prefix in _DEVICE_BATTERY_SECTIONS:
@@ -737,6 +793,20 @@ def _apply_device_status(hass, user_id, status, device, add_sensor, update_senso
             else:
                 skipped += 1
 
+            points_in = data.get("history")
+            if isinstance(points_in, list) and points_in and history is not None:
+                points = _device_history_points(
+                    hass,
+                    user_entities.get(metric_name, entry.entity_id),
+                    points_in,
+                    _parse_epoch(recorded_at),
+                    "level" if suffix == "battery_level" else "state",
+                )
+                if points is None:
+                    history = None
+                elif points:
+                    history[user_entities.get(metric_name, entry.entity_id)] = points
+
     location = status.get("iphone_location")
     if isinstance(location, dict):
         updater = hass.data.get(DOMAIN, {}).get("update_iphone_location")
@@ -745,7 +815,45 @@ def _apply_device_status(hass, user_id, status, device, add_sensor, update_senso
         else:
             skipped += 1
 
-    return applied, skipped
+    return applied, skipped, history
+
+
+def _device_status_has_history(status) -> bool:
+    return any(
+        isinstance(status.get(section), dict)
+        and isinstance(status[section].get("history"), list)
+        and status[section]["history"]
+        for section, _ in _DEVICE_BATTERY_SECTIONS
+    )
+
+
+async def _async_commit_device_history(hass, status, history) -> bool:
+    """Write the battery readings logged between sends into recorder history.
+
+    Insert-only and idempotent (rows already at a second are kept), so the app
+    can resend until this returns True.
+    """
+    if history is None:
+        return False
+    if not history:
+        return True  # nothing older than the live readings
+    try:
+        batch = validate_backfill_series(
+            f"device-{int(time.time() * 1000)}", {}, text_series_by_entity=history
+        )
+        await async_commit_backfill(hass, batch)
+    except (
+        BackfillValidationError,
+        BackfillEntityNotReadyError,
+        BackfillCompatibilityError,
+        BackfillUnavailableError,
+    ) as exc:
+        _LOGGER.debug("Health Bridge: battery history not committed: %s", exc)
+        return False
+    except Exception:
+        _LOGGER.exception("Health Bridge: battery history commit failed")
+        return False
+    return True
 
 
 # Apple Watch Activity Rings. Their completed value is the sensor state; the
@@ -1258,22 +1366,30 @@ def _setup_webhook(hass: HomeAssistant) -> None:
         # Last Sync Time (that marks health data, not a plug-in event).
         device_status = health_data.pop("device_status", None)
         if isinstance(device_status, dict):
-            dev_applied, dev_skipped = _apply_device_status(
+            dev_applied, dev_skipped, dev_history = _apply_device_status(
                 hass, user_id, device_status, device,
                 add_sensor, update_sensor, user_entities,
             )
             applied_entities += dev_applied
             skipped_entities += dev_skipped
+            history_committed = None
+            if _device_status_has_history(device_status):
+                history_committed = await _async_commit_device_history(
+                    hass, device_status, dev_history
+                )
             if not health_data and medications is None:
+                response = {
+                    "ok": dev_applied > 0,
+                    "applied": dev_applied > 0,
+                    "integration_version": hass.data.get(DOMAIN, {}).get("integration_version"),
+                    "request_type": "device_status",
+                    "updated_entities": dev_applied,
+                    "skipped_entities": dev_skipped,
+                }
+                if history_committed is not None:
+                    response["history_committed"] = history_committed
                 return web.json_response(
-                    {
-                        "ok": dev_applied > 0,
-                        "applied": dev_applied > 0,
-                        "integration_version": hass.data.get(DOMAIN, {}).get("integration_version"),
-                        "request_type": "device_status",
-                        "updated_entities": dev_applied,
-                        "skipped_entities": dev_skipped,
-                    },
+                    response,
                     status=200 if dev_applied > 0 else 422,
                 )
         elif device_status is not None:
