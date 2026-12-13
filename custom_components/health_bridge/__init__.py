@@ -105,7 +105,7 @@ _PLATFORMS = [
     Platform.NUMBER,
     Platform.BINARY_SENSOR,
 ]
-_HAL_PLATFORMS = [Platform.SENSOR]
+_HAL_PLATFORMS = [Platform.SENSOR, Platform.DEVICE_TRACKER]
 _PAL_PLATFORMS = [
     Platform.SENSOR,
     Platform.SWITCH,
@@ -690,6 +690,64 @@ _DISPLAY_NAME_OVERRIDES = {
     "stand_ring": "Stand Ring",
 }
 
+# Device category (app 2026-12): battery sensors fed from data["device_status"].
+# (payload section, sensor metric prefix)
+_DEVICE_BATTERY_SECTIONS = (("iphone", "iphone"), ("watch", "apple_watch"))
+
+
+def _apply_device_status(hass, user_id, status, device, add_sensor, update_sensor, user_entities):
+    """Apply the Device category payload. Returns (applied, skipped)."""
+    applied = skipped = 0
+    entity_registry = er.async_get(hass)
+
+    for section, prefix in _DEVICE_BATTERY_SECTIONS:
+        data = status.get(section)
+        if not isinstance(data, dict):
+            continue
+        recorded_at = data.get("recorded_at")
+        extra = {k: data[k] for k in ("charging", "low_power_mode") if k in data}
+        for suffix, value in (
+            ("battery_level", data.get("battery_level")),
+            ("battery_state", data.get("battery_state")),
+        ):
+            if value is None:
+                skipped += 1
+                continue
+            metric_name = f"{prefix}_{suffix}"
+            attrs = METRIC_ATTRIBUTES_MAP.get(metric_name, {}).copy()
+            suggested_object_id = f"{metric_name}_{user_id}"
+            entity_id = f"sensor.{suggested_object_id}"
+            entry = entity_registry.async_get(entity_id)
+            if entry is None:
+                entry = entity_registry.async_get_or_create(
+                    domain="sensor",
+                    platform=DOMAIN,
+                    unique_id=f"{DOMAIN}_{metric_name}_{user_id}",
+                    suggested_object_id=suggested_object_id,
+                    device_id=device.id,
+                    original_name=f"{attrs.get('display_name', metric_name)} ({user_id})",
+                )
+            if metric_name not in user_entities:
+                add_sensor(user_id, metric_name, attrs, value, recorded_at, extra or None)
+                user_entities[metric_name] = entry.entity_id
+                applied += 1
+            elif update_sensor:
+                update_sensor(user_id, metric_name, value, recorded_at, extra or None)
+                applied += 1
+            else:
+                skipped += 1
+
+    location = status.get("iphone_location")
+    if isinstance(location, dict):
+        updater = hass.data.get(DOMAIN, {}).get("update_iphone_location")
+        if updater and updater(user_id, location):
+            applied += 1
+        else:
+            skipped += 1
+
+    return applied, skipped
+
+
 # Apple Watch Activity Rings. Their completed value is the sensor state; the
 # daily goal and percent-complete travel as per-datapoint attributes and are
 # surfaced as state attributes (goal, percent).
@@ -1193,6 +1251,32 @@ def _setup_webhook(hass: HomeAssistant) -> None:
                 else:
                     skipped_entities += 1
         elif medications is not None:
+            skipped_entities += 1
+
+        # Device category: iPhone / Apple Watch battery sensors and the iPhone
+        # device tracker. Sent on its own, so it answers without moving
+        # Last Sync Time (that marks health data, not a plug-in event).
+        device_status = health_data.pop("device_status", None)
+        if isinstance(device_status, dict):
+            dev_applied, dev_skipped = _apply_device_status(
+                hass, user_id, device_status, device,
+                add_sensor, update_sensor, user_entities,
+            )
+            applied_entities += dev_applied
+            skipped_entities += dev_skipped
+            if not health_data and medications is None:
+                return web.json_response(
+                    {
+                        "ok": dev_applied > 0,
+                        "applied": dev_applied > 0,
+                        "integration_version": hass.data.get(DOMAIN, {}).get("integration_version"),
+                        "request_type": "device_status",
+                        "updated_entities": dev_applied,
+                        "skipped_entities": dev_skipped,
+                    },
+                    status=200 if dev_applied > 0 else 422,
+                )
+        elif device_status is not None:
             skipped_entities += 1
 
         workout_datapoints: list | None = None
