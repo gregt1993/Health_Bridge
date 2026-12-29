@@ -67,7 +67,8 @@ If you're asked to add it as a custom repository, select **Add**. You may need t
 ### Home Assistant Setup
 1. Open **Health Bridge** in the Marketplace using the [link above](https://my.home-assistant.io/redirect/marketplace_repository/?category=integration&repository=health_bridge&owner=gregt1993).
 
-2. Select **Install**, then confirm (**Download** in HACS).
+2. Select **Install**, then confirm (**Download** in HACS). Once it's done, the page shows Health Bridge as installed.  
+   <img width="600" alt="Health Bridge installed in the Home Assistant Marketplace" src="https://raw.githubusercontent.com/gregt1993/Health_Bridge/main/images/marketplace.png" />
 
 3. Restart Home Assistant if it asks you to.
 
