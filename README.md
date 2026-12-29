@@ -51,31 +51,28 @@ You’ll need the companion iOS app installed on your iPhone:
 
 The app is **free to use**. Automated syncing is available as an optional paid upgrade.
 
-### 2. Install Health Bridge via HACS
-This integration is available in [HACS](https://hacs.xyz/). You must have HACS set up in your Home Assistant instance first.
+### 2. Install Health Bridge from the Marketplace
+Open **Health Bridge** in the Home Assistant Marketplace:
 
-Once HACS is installed, add **Health Bridge** using the repository link below:
+[![Open Health Bridge in the Marketplace of your Home Assistant instance.](https://my.home-assistant.io/badges/marketplace_repository.svg)](https://my.home-assistant.io/redirect/marketplace_repository/?category=integration&repository=health_bridge&owner=gregt1993)
 
-[![Open your Home Assistant instance and open a repository inside the Home Assistant Community Store.](https://my.home-assistant.io/badges/hacs_repository.svg)](https://my.home-assistant.io/redirect/hacs_repository/?category=integration&repository=health_bridge&owner=gregt1993)
+If you're asked to add it as a custom repository, select **Add**. You may need to connect your GitHub account first, then open the link again.
+
+> Using Home Assistant 2026.10 or older? The same link opens Health Bridge in [HACS](https://hacs.xyz/), which needs to be installed first.
 
 ---
 
 ## ⚙️ Setup
 
 ### Home Assistant Setup
-1. Install the **Health Bridge** integration from HACS.  
-   <img width="600" alt="image" src="https://github.com/user-attachments/assets/33c515ff-9a2f-4318-86e8-6226b8699a39" />
+1. Open **Health Bridge** in the Marketplace using the [link above](https://my.home-assistant.io/redirect/marketplace_repository/?category=integration&repository=health_bridge&owner=gregt1993).
 
-2. Add the repository in HACS.  
-   <img width="600" alt="image" src="https://github.com/user-attachments/assets/f44d9f65-05b1-48c7-ac29-0a1b1356fed6" />
+2. Select **Install**, then confirm (**Download** in HACS).
 
-3. Download the integration.  
-   <img width="600" alt="image" src="https://github.com/user-attachments/assets/d9382fec-2673-4b3a-921f-d625fa5770ae" />
+3. Restart Home Assistant if it asks you to.
 
-4. Restart Home Assistant.  
+4. In the **Integrations** menu, click **Add Entry**, select if you're setting up Health Assistant Link or Phone Assistant Link, enter a secret token, and submit.  
    <img width="600" alt="image" src="https://github.com/user-attachments/assets/582cf776-f3d2-479c-9e28-c76317be4c65" />
-
-5. In the **Integrations** menu, click **Add Entry**, select if you're setting up Health Assistant Link or Phone Assistant Link, enter a secret token, and submit.
 
 ---
 
@@ -119,7 +116,7 @@ Once HACS is installed, add **Health Bridge** using the repository link below:
 - 📊 **Usage sensors** — approximate, privacy-preserving screen-time minutes per app/group.
 - 🚫 **Blocked-opens sensors** — an approximate daily count of how often a blocked app was opened (resets daily).
 
-**Setup:** identical to the steps above — install Health Bridge via HACS, add an entry and choose **Phone Assistant Link** in step 5, then enter your Home Assistant URL and secret token in the app.
+**Setup:** identical to the steps above — install Health Bridge from the Marketplace, add an entry and choose **Phone Assistant Link** in step 4, then enter your Home Assistant URL and secret token in the app.
 
 > ℹ️ **Privacy note:** Screen Time metrics are approximate by design. Apple's on-device APIs keep app identities private and don't expose exact open counts, so usage minutes and blocked-opens are best read as trends rather than precise figures.
 
@@ -148,7 +145,7 @@ Apple Health only shares sleep data the next morning. The Sleep Estimate works o
 
 - 🌐 [Website: healthassistantlink.com](https://healthassistantlink.com)  
 - 📱 [Health Assistant Link App](https://apps.apple.com/us/app/health-assistant-link/id6745420767)  
-- 🛠 [HACS Integration: Health Bridge](https://my.home-assistant.io/redirect/hacs_repository/?category=integration&repository=health_bridge&owner=gregt1993)  
+- 🛠 [Health Bridge in the Marketplace](https://my.home-assistant.io/redirect/marketplace_repository/?category=integration&repository=health_bridge&owner=gregt1993)  
 - 📚 [User Stories & guides](https://healthassistantlink.com/stories)  
 - 💬 Join the Home Assistant community for troubleshooting and discussion.
 
